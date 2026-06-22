@@ -51,7 +51,8 @@ export function useQueueStore() {
 
   const commit = useCallback((updater: (current: QueueState) => QueueState) => {
     setState((current) => {
-      const next = updater(current);
+      const base = current === EMPTY_STATE ? readState() : current;
+      const next = updater(base);
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       window.dispatchEvent(new Event(EVENT_KEY));
       return next;

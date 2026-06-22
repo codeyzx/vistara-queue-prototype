@@ -16,10 +16,11 @@ function formatCountdown(iso?: string) {
 }
 
 export default function QueueStatusClient({ queueId }: { queueId: string }) {
-  const { state } = useQueueStore();
+  const { state, hydrated, applyAction } = useQueueStore();
   const [, tick] = useState(0);
   const [toasts, setToasts] = useState<string[]>([]);
   const [sent, setSent] = useState<Record<string, boolean>>({});
+  const [demoEstimatedStartAt, setDemoEstimatedStartAt] = useState<string | undefined>(undefined);
   const entry = state.queueEntries.find((item) => item.id === queueId.toLowerCase());
 
   useEffect(() => {
@@ -27,7 +28,8 @@ export default function QueueStatusClient({ queueId }: { queueId: string }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  const minutes = minutesUntil(entry?.estimatedStartAt);
+  const activeEstimatedStartAt = demoEstimatedStartAt ?? entry?.estimatedStartAt;
+  const minutes = minutesUntil(activeEstimatedStartAt);
   const ahead = entry ? peopleAhead(state.queueEntries, entry.id) : 0;
 
   const notificationText = useMemo(() => {
@@ -61,6 +63,21 @@ export default function QueueStatusClient({ queueId }: { queueId: string }) {
     }
   }, [entry, minutes, sent, state.settings.firstNotificationBeforeMinutes, state.settings.secondNotificationBeforeMinutes]);
 
+  if (!hydrated) {
+    return (
+      <Shell compact>
+        <Card style={{ padding: "40px 20px", textAlign: "center" }}>
+          <div className="skeleton-pulse" style={{ display: "grid", gap: "16px" }}>
+            <div style={{ height: "32px", background: "var(--line)", borderRadius: "6px", width: "60%", margin: "0 auto" }}></div>
+            <div style={{ height: "16px", background: "var(--line)", borderRadius: "4px", width: "40%", margin: "0 auto" }}></div>
+            <div className="spinner"></div>
+            <p className="muted">Memuat status antrean...</p>
+          </div>
+        </Card>
+      </Shell>
+    );
+  }
+
   if (!entry) {
     return (
       <Shell compact>
@@ -87,14 +104,19 @@ export default function QueueStatusClient({ queueId }: { queueId: string }) {
       <Card className="ticket">
         <p style={{ color: "rgba(255,255,255,.72)", margin: 0 }}>Nomor kamu</p>
         <div className="queue-number">{entry.queueNumber}</div>
-        <StatusBadge status={entry.queueStatus} />
-        <p style={{ color: "rgba(255,255,255,.72)", marginTop: 16 }}>Estimasi giliran pukul {formatClock(entry.estimatedStartAt)}</p>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <StatusBadge status={entry.queueStatus} />
+          {entry.movedCount && entry.movedCount > 0 ? (
+            <Badge tone="amber">Dipindahkan ke Belakang ({entry.movedCount}x)</Badge>
+          ) : null}
+        </div>
+        <p style={{ color: "rgba(255,255,255,.72)", marginTop: 16 }}>Estimasi giliran pukul {formatClock(activeEstimatedStartAt)}</p>
       </Card>
 
       <div className="grid grid-2" style={{ marginTop: 16 }}>
         <Card className="quick-stat">
           <p className="muted">Countdown</p>
-          <div className="countdown">{formatCountdown(entry.estimatedStartAt)}</div>
+          <div className="countdown">{formatCountdown(activeEstimatedStartAt)}</div>
           <strong>{minutes} menit lagi</strong>
         </Card>
         <Card className="quick-stat">
@@ -115,6 +137,51 @@ export default function QueueStatusClient({ queueId }: { queueId: string }) {
         <p>{notificationText}</p>
         <div className="notification" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
           <Bell size={16} /> Kumpulkan temanmu sebelum giliran. Tetap dekat dengan HP agar simulasi notifikasi terlihat.
+        </div>
+      </Card>
+
+      {/* Panel Simulasi Demo */}
+      <Card style={{ marginTop: 16, border: "2px dashed var(--amber)", background: "rgba(219, 131, 24, 0.05)" }}>
+        <h3 style={{ color: "var(--amber)", display: "flex", alignItems: "center", gap: 8, margin: "0 0 4px" }}>
+          <span>🛠️ Panel Simulasi Demo (Dosen & Penguji)</span>
+        </h3>
+        <p className="muted" style={{ fontSize: 13, marginTop: 4, marginBottom: 12 }}>
+          Gunakan tombol di bawah untuk menguji alur dan notifikasi secara langsung tanpa menunggu waktu nyata.
+        </p>
+        <div className="actions" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+          <button
+            className="secondary"
+            onClick={() => {
+              const fiveMin = new Date(Date.now() + 5 * 60_000 + 5000).toISOString();
+              setDemoEstimatedStartAt(fiveMin);
+            }}
+          >
+            Simulasi 5 Menit
+          </button>
+          <button
+            className="secondary"
+            onClick={() => {
+              const twoMin = new Date(Date.now() + 2 * 60_000 + 5000).toISOString();
+              setDemoEstimatedStartAt(twoMin);
+            }}
+          >
+            Simulasi 2 Menit
+          </button>
+          <button
+            className="secondary"
+            disabled={entry.queueStatus === "called" || entry.queueStatus === "in_session" || entry.queueStatus === "completed"}
+            onClick={() => applyAction(entry.id, "call")}
+          >
+            Simulasi Dipanggil
+          </button>
+          <button
+            className="ghost"
+            onClick={() => {
+              setDemoEstimatedStartAt(undefined);
+            }}
+          >
+            Reset Simulasi
+          </button>
         </div>
       </Card>
 

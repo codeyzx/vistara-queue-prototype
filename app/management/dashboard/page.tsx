@@ -1,13 +1,50 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, Settings } from "lucide-react";
-import { Badge, Card, PaymentBadge, Shell, StatusBadge } from "@/components/ui";
+import { Badge, Card, EmptyState, PaymentBadge, Shell, StatusBadge } from "@/components/ui";
 import { averageSessionMinutes, formatClock, orderedEntries, QueueStatus, statusLabels } from "@/lib/queue";
 import { useQueueStore } from "@/lib/use-queue-store";
 
+function useStaffAuth() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => {
+    setAllowed(window.localStorage.getItem("vistara-staff-auth") === "true");
+  }, []);
+  return allowed;
+}
+
 export default function ManagementDashboardPage() {
-  const { state } = useQueueStore();
+  const auth = useStaffAuth();
+  const { state, hydrated } = useQueueStore();
+
+  if (auth === null || !hydrated) {
+    return (
+      <Shell compact>
+        <Card style={{ padding: "40px 20px", textAlign: "center" }}>
+          <div className="skeleton-pulse" style={{ display: "grid", gap: "16px" }}>
+            <div style={{ height: "32px", background: "var(--line)", borderRadius: "6px", width: "60%", margin: "0 auto" }}></div>
+            <div style={{ height: "16px", background: "var(--line)", borderRadius: "4px", width: "40%", margin: "0 auto" }}></div>
+            <div className="spinner"></div>
+            <p className="muted">Memuat data manajemen antrean...</p>
+          </div>
+        </Card>
+      </Shell>
+    );
+  }
+
+  if (auth === false) {
+    return (
+      <Shell compact>
+        <EmptyState title="Perlu login staf" body="Masuk dulu untuk membuka dashboard manajemen." />
+        <Link className="button" href="/staff/login">
+          Login Staf
+        </Link>
+      </Shell>
+    );
+  }
+
   const entries = orderedEntries(state.queueEntries);
   const completed = entries.filter((entry) => entry.queueStatus === "completed").length;
   const noShow = entries.filter((entry) => entry.queueStatus === "no_show").length;

@@ -5,16 +5,31 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Camera, LogIn, UserPlus } from "lucide-react";
 import { Card, Field, Shell } from "@/components/ui";
-import { ContactType } from "@/lib/queue";
+import { ContactType, nextQueueNumber } from "@/lib/queue";
 import { useQueueStore } from "@/lib/use-queue-store";
 
 export default function QueueRegisterPage() {
   const router = useRouter();
-  const { state, addCustomer } = useQueueStore();
+  const { state, hydrated, addCustomer } = useQueueStore();
   const [name, setName] = useState("");
   const [contactType, setContactType] = useState<ContactType>("instagram");
   const [contactValue, setContactValue] = useState("");
   const [error, setError] = useState("");
+
+  if (!hydrated) {
+    return (
+      <Shell compact>
+        <Card style={{ padding: "40px 20px", textAlign: "center" }}>
+          <div className="skeleton-pulse" style={{ display: "grid", gap: "16px" }}>
+            <div style={{ height: "32px", background: "var(--line)", borderRadius: "6px", width: "60%", margin: "0 auto" }}></div>
+            <div style={{ height: "16px", background: "var(--line)", borderRadius: "4px", width: "40%", margin: "0 auto" }}></div>
+            <div className="spinner"></div>
+            <p className="muted">Memuat sistem antrean Vistara...</p>
+          </div>
+        </Card>
+      </Shell>
+    );
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -22,7 +37,7 @@ export default function QueueRegisterPage() {
       setError("Nama dan kontak wajib diisi.");
       return;
     }
-    const before = state.queueEntries.length;
+    const nextNumber = nextQueueNumber(state.queueEntries);
     addCustomer({
       name: name.trim(),
       contactType,
@@ -30,8 +45,7 @@ export default function QueueRegisterPage() {
       paymentStatus: "unpaid",
       actor: "customer",
     });
-    const nextNumber = `A-${String(Math.max(0, ...state.queueEntries.map((item) => Number(item.queueNumber.replace("A-", ""))).filter((item) => item < 900)) + 1).padStart(3, "0")}`;
-    if (before >= 0) router.push(`/queue/status/${nextNumber.toLowerCase()}`);
+    router.push(`/queue/status/${nextNumber.toLowerCase()}`);
   }
 
   return (

@@ -32,6 +32,7 @@ export type QueueEntry = {
   staffNotes?: string;
   order: number;
   movedCount?: number;
+  sessionDurationMinutes?: number;
 };
 
 export type QueueSettings = {
@@ -196,9 +197,13 @@ export function recalculateEstimates(state: QueueState): QueueState {
     if (activeIndex === -1) {
       return entry;
     }
+    let cumulativeMinutes = 0;
+    for (let j = 0; j < activeIndex; j++) {
+      cumulativeMinutes += active[j].sessionDurationMinutes ?? state.settings.defaultSessionDurationMinutes;
+    }
     return {
       ...entry,
-      estimatedStartAt: new Date(nowMs + activeIndex * state.settings.defaultSessionDurationMinutes * 60_000).toISOString(),
+      estimatedStartAt: new Date(nowMs + cumulativeMinutes * 60_000).toISOString(),
     };
   });
   return { ...state, queueEntries: nextEntries };
@@ -269,6 +274,8 @@ export function applyAction(state: QueueState, id: string, action: "call" | "sta
       return { ...item, queueStatus: "called" as const, calledAt: stamp };
     }
     if (action === "start" && item.queueStatus === "called") {
+      const hasActiveSession = state.queueEntries.some((e) => e.queueStatus === "in_session");
+      if (hasActiveSession) return item;
       message = `${item.queueNumber} ${item.customer.name} mulai sesi.`;
       return { ...item, queueStatus: "in_session" as const, arrivedAt: stamp, sessionStartedAt: stamp };
     }
@@ -290,7 +297,7 @@ export function applyAction(state: QueueState, id: string, action: "call" | "sta
     }
     if (action === "delay" && item.queueStatus === "in_session") {
       message = `${item.queueNumber} ${item.customer.name} mengalami delay sesi simulasi.`;
-      return { ...item, staffNotes: "Simulasi delay sesi 12 menit" };
+      return { ...item, staffNotes: "Simulasi delay sesi 12 menit", sessionDurationMinutes: 12 };
     }
     return item;
   });

@@ -29,12 +29,27 @@ function useStaffAuth() {
 
 export default function StaffDashboardPage() {
   const auth = useStaffAuth();
-  const { state, applyAction, updatePayment, reset } = useQueueStore();
+  const { state, hydrated, applyAction, updatePayment, reset } = useQueueStore();
   const { toasts, pushToast, dismissToast } = useToasts();
   const entries = useMemo(() => orderedEntries(state.queueEntries), [state.queueEntries]);
   const activeCount = entries.filter((entry) => activeStatuses.includes(entry.queueStatus)).length;
   const currentSession = entries.find((entry) => entry.queueStatus === "in_session");
   const queueTone = activeCount > state.settings.longQueueThreshold ? "coral" : activeCount <= state.settings.shortQueueThreshold ? "mint" : "amber";
+
+  if (auth === null || !hydrated) {
+    return (
+      <Shell compact>
+        <Card style={{ padding: "40px 20px", textAlign: "center" }}>
+          <div className="skeleton-pulse" style={{ display: "grid", gap: "16px" }}>
+            <div style={{ height: "32px", background: "var(--line)", borderRadius: "6px", width: "60%", margin: "0 auto" }}></div>
+            <div style={{ height: "16px", background: "var(--line)", borderRadius: "4px", width: "40%", margin: "0 auto" }}></div>
+            <div className="spinner"></div>
+            <p className="muted">Memuat data dashboard staf...</p>
+          </div>
+        </Card>
+      </Shell>
+    );
+  }
 
   if (auth === false) {
     return (
@@ -166,7 +181,7 @@ export default function StaffDashboardPage() {
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <QueueList entries={entries} onAction={applyAction} onPayment={updatePayment} onToast={pushToast} />
+        <QueueList entries={entries} onAction={applyAction} onPayment={updatePayment} onToast={pushToast} hasActiveSession={!!currentSession} />
       </div>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </Shell>
@@ -187,11 +202,13 @@ function QueueList({
   onAction,
   onPayment,
   onToast,
+  hasActiveSession,
 }: {
   entries: QueueEntry[];
   onAction: (id: string, action: "call" | "start" | "finish" | "skip" | "cancel" | "terminate" | "move_back" | "delay") => void;
   onPayment: (id: string) => void;
   onToast: (toast: { title: string; body?: string; tone?: "success" | "warning" | "danger" | "info" }) => void;
+  hasActiveSession: boolean;
 }) {
   function run(entry: QueueEntry, action: Parameters<typeof onAction>[1], label: string) {
     if (riskyActions.has(action) && !window.confirm(`${label} pelanggan ${entry.queueNumber}? Estimasi pelanggan lain akan dihitung ulang.`)) return;
@@ -226,7 +243,7 @@ function QueueList({
                 <td><StatusBadge status={entry.queueStatus} /></td>
                 <td>{activeStatuses.includes(entry.queueStatus) ? `${minutesUntil(entry.estimatedStartAt)} menit` : "-"}</td>
                 <td>{formatClock(entry.registeredAt)}</td>
-                <td className="action-cell"><ActionButtons entry={entry} run={run} onPayment={onPayment} onToast={onToast} /></td>
+                <td className="action-cell"><ActionButtons entry={entry} run={run} onPayment={onPayment} onToast={onToast} hasActiveSession={hasActiveSession} /></td>
               </tr>
             ))}
           </tbody>
@@ -248,7 +265,7 @@ function QueueList({
             <div className="actions">
               <PaymentBadge status={entry.paymentStatus} />
             </div>
-            <ActionButtons entry={entry} run={run} onPayment={onPayment} onToast={onToast} />
+            <ActionButtons entry={entry} run={run} onPayment={onPayment} onToast={onToast} hasActiveSession={hasActiveSession} />
           </div>
         ))}
       </div>
@@ -261,11 +278,13 @@ function ActionButtons({
   run,
   onPayment,
   onToast,
+  hasActiveSession,
 }: {
   entry: QueueEntry;
   run: (entry: QueueEntry, action: "call" | "start" | "finish" | "skip" | "cancel" | "terminate" | "move_back" | "delay", label: string) => void;
   onPayment: (id: string) => void;
   onToast: (toast: { title: string; body?: string; tone?: "success" | "warning" | "danger" | "info" }) => void;
+  hasActiveSession: boolean;
 }) {
   const actionsByStatus: Partial<Record<QueueStatus, Array<[string, Parameters<typeof run>[1], string]>>> = {
     waiting: [
@@ -284,11 +303,21 @@ function ActionButtons({
   const actions = actionsByStatus[entry.queueStatus] ?? [];
   return (
     <div className="actions action-buttons">
-      {actions.map(([label, action, confirmLabel]) => (
-        <button className={action === "skip" || action === "terminate" || action === "cancel" ? "warn" : "secondary"} key={action} onClick={() => run(entry, action, confirmLabel)}>
-          {label}
-        </button>
-      ))}
+      {actions.map(([label, action, confirmLabel]) => {
+        const isDisabled = action === "start" && hasActiveSession;
+        return (
+          <button
+            className={action === "skip" || action === "terminate" || action === "cancel" ? "warn" : "secondary"}
+            key={action}
+            onClick={() => run(entry, action, confirmLabel)}
+            disabled={isDisabled}
+            title={isDisabled ? "Selesaikan sesi aktif terlebih dahulu" : undefined}
+            style={isDisabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+          >
+            {label}
+          </button>
+        );
+      })}
       {activeStatuses.includes(entry.queueStatus) ? (
         <button
           className="ghost"
