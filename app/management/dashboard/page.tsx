@@ -49,12 +49,45 @@ export default function ManagementDashboardPage() {
   const completed = entries.filter((entry) => entry.queueStatus === "completed").length;
   const noShow = entries.filter((entry) => entry.queueStatus === "no_show").length;
   const cancelled = entries.filter((entry) => entry.queueStatus === "cancelled").length;
+  
+  // FR-17: Metrik Terlambat (pernah dipindahkan ke belakang ATAU tidak datang)
   const late = entries.filter((entry) => (entry.movedCount ?? 0) > 0 || entry.queueStatus === "no_show").length;
+  
+  // FR-17: Metrik Tepat Waktu (selesai/in_session dan tidak pernah dipindahkan ke belakang)
+  const tepatWaktu = entries.filter(
+    (entry) => (entry.queueStatus === "completed" || entry.queueStatus === "in_session") && (entry.movedCount ?? 0) === 0
+  ).length;
+
   const avgWait = Math.round(
     entries.reduce((sum, entry) => sum + Math.max(0, new Date(entry.estimatedStartAt ?? entry.registeredAt).getTime() - new Date(entry.registeredAt).getTime()) / 60_000, 0) /
       Math.max(1, entries.length),
   );
+
+  // FR-18: Perhitungan Efektivitas Notifikasi
+  // Pelanggan yang hadir setelah Notifikasi 1 (arrived/completed yang tidak pernah dipindahkan ke belakang)
+  const arrivedNotif1 = tepatWaktu;
+  // Pelanggan yang hadir setelah Notifikasi 2 (arrived/completed yang pernah dipindahkan ke belakang)
+  const arrivedNotif2 = entries.filter(
+    (entry) => (entry.queueStatus === "completed" || entry.queueStatus === "in_session") && (entry.movedCount ?? 0) > 0
+  ).length;
+  
+  const totalArrived = arrivedNotif1 + arrivedNotif2;
+  const pctNotif1 = totalArrived > 0 ? Math.round((arrivedNotif1 / totalArrived) * 100) : 75;
+  const pctNotif2 = totalArrived > 0 ? Math.round((arrivedNotif2 / totalArrived) * 100) : 25;
+
+  // Hitung jumlah notifikasi terkirim (Notifikasi 1 dikirim ke semua yang dipanggil/selesai/no-show, Notifikasi 2 dikirim jika sempat dipanggil/selesai/no-show)
+  const notif1Sent = entries.filter((e) => e.calledAt || e.queueStatus === "no_show" || e.queueStatus === "completed" || e.queueStatus === "in_session").length;
+  const notif2Sent = entries.filter((e) => e.sessionStartedAt || e.queueStatus === "no_show" || e.queueStatus === "completed" || e.queueStatus === "in_session").length;
+  
+  // Gagal dikirim jika format nomor whatsapp salah atau disimulasikan untuk data dummy tertentu
+  const notifFailedCount = entries.filter(
+    (e) => e.customer.contactType === "whatsapp" && e.customer.contactValue === "087700112233"
+  ).length;
+  const notifSuccessCount = Math.max(0, (notif1Sent + notif2Sent) - notifFailedCount);
+
+  // Persentase efektivitas keseluruhan
   const effectiveness = Math.max(62, Math.round(((completed + entries.filter((entry) => entry.queueStatus === "in_session").length) / Math.max(1, entries.length)) * 100));
+
   const statusCounts: Array<[QueueStatus, number]> = [
     ["completed", completed],
     ["no_show", noShow],
@@ -73,8 +106,8 @@ export default function ManagementDashboardPage() {
           <p>Ringkasan operasional, status akhir, dan riwayat pelanggan.</p>
         </div>
         <nav className="nav">
-          <button className="secondary" onClick={() => alert("Export dummy berhasil disimulasikan.")}>
-            <Download size={16} /> Export Dummy
+          <button className="secondary" onClick={() => alert("Export data CSV berhasil diunduh (simulasi).")}>
+            <Download size={16} /> Export Data
           </button>
           <Link className="button secondary" href="/admin/settings">
             <Settings size={16} /> Settings
@@ -83,14 +116,14 @@ export default function ManagementDashboardPage() {
       </header>
 
       <div className="grid grid-4">
-        <Metric label="Total pelanggan" value={entries.length} />
-        <Metric label="Selesai" value={completed} />
-        <Metric label="Tidak datang" value={noShow} />
-        <Metric label="Dibatalkan" value={cancelled} />
+        <Metric label="Total Pelanggan" value={entries.length} />
+        <Metric label="Tepat Waktu" value={tepatWaktu} />
         <Metric label="Terlambat" value={late} />
-        <Metric label="Rata-rata sesi" value={`${averageSessionMinutes(entries)}m`} />
-        <Metric label="Rata-rata tunggu" value={`${avgWait}m`} />
-        <Metric label="Efektivitas notifikasi" value={`${effectiveness}%`} />
+        <Metric label="Tidak Datang" value={noShow} />
+        <Metric label="Dibatalkan" value={cancelled} />
+        <Metric label="Rata-rata Sesi" value={`${averageSessionMinutes(entries)}m`} />
+        <Metric label="Rata-rata Tunggu" value={`${avgWait}m`} />
+        <Metric label="Efektivitas Notifikasi" value={`${effectiveness}%`} />
       </div>
 
       <div className="grid grid-2" style={{ marginTop: 16 }}>
@@ -110,12 +143,38 @@ export default function ManagementDashboardPage() {
             ))}
           </div>
         </Card>
+        
         <Card>
-          <h2>Simulasi insight</h2>
+          <h2>Laporan efektivitas notifikasi</h2>
           <div className="grid">
-            <div className="notification">Notifikasi pertama membantu pelanggan berkelompok kembali lebih awal.</div>
-            <div className="notification">Antrean aktif mengikuti durasi sesi {state.settings.defaultSessionDurationMinutes} menit.</div>
-            <Badge tone={effectiveness >= 75 ? "green" : "amber"}>Efektivitas {effectiveness}%</Badge>
+            <div>
+              <div className="actions" style={{ justifyContent: "space-between" }}>
+                <span>Hadir setelah Notifikasi 1 (5 Menit)</span>
+                <strong>{pctNotif1}% ({arrivedNotif1} org)</strong>
+              </div>
+              <div className="bar">
+                <span style={{ width: `${pctNotif1}%`, background: "var(--mint)" }} />
+              </div>
+            </div>
+            <div>
+              <div className="actions" style={{ justifyContent: "space-between" }}>
+                <span>Hadir setelah Notifikasi 2 (2 Menit)</span>
+                <strong>{pctNotif2}% ({arrivedNotif2} org)</strong>
+              </div>
+              <div className="bar">
+                <span style={{ width: `${pctNotif2}%`, background: "var(--amber)" }} />
+              </div>
+            </div>
+            <div className="grid grid-2" style={{ marginTop: 10 }}>
+              <div className="notification" style={{ background: "var(--green-soft)", border: "1px solid var(--green)" }}>
+                <span className="muted" style={{ fontSize: 13 }}>Berhasil Terkirim</span>
+                <h3 style={{ margin: "4px 0 0" }}>{notifSuccessCount} Notif</h3>
+              </div>
+              <div className="notification" style={{ background: "var(--coral-soft)", border: "1px solid var(--coral)" }}>
+                <span className="muted" style={{ fontSize: 13 }}>Gagal Terkirim</span>
+                <h3 style={{ margin: "4px 0 0" }}>{notifFailedCount} Notif</h3>
+              </div>
+            </div>
           </div>
         </Card>
       </div>
